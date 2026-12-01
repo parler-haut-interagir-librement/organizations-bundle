@@ -4,6 +4,20 @@ All notable changes to `phil/organizations-bundle` will be documented in this fi
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.3.1-alpha - 2026-12-01
+
+### Changed
+
+- The development requirements accept `phil/reporting-bundle` 0.3, the minor version of its main branch and no earlier
+  one, so that the package installs on its own beside that bundle.
+- The development requirements accept `phil/privacy-bundle` 0.4, the minor version of its main branch and no earlier
+  one, so that the package installs on its own beside that bundle.
+
+### Security
+
+- Requires `phil/access-links` 0.2.1-alpha, which no longer accepts the vulnerable versions of its own dependencies;
+  earlier versions are no longer accepted.
+
 ## 0.3.0-alpha - 2026-11-26
 
 The units in the access model of `phil/access-bundle`, their roles holding below them as they do in `UnitAccess`. A
