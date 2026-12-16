@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=efcfd4bd4f69dca9a97a12b3b365dc6b066ae60f54c44dfb236e8b9954b5a1e4 -->
+<!-- phil-dev source-sha256=b9caae9ab8e7c5a8433e9ac4b8f7aeb1e26e089bc85a245fd1fcd4ffac9fd8bf -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,26 @@
 Tous les changements notables de `phil/organizations-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.3.3-alpha - 2026-12-16
+
+### Modifié
+
+- Les dépendances de développement prennent `phil/access-bundle` 0.3, la version mineure publiée le 2026-12-15, et
+  aucune plus ancienne.
+- Les dépendances de développement prennent `phil/privacy-bundle` 0.6 et `phil/reporting-bundle` 0.4, les versions
+  mineures publiées le 2026-12-11, et aucune plus ancienne.
+
+### Sécurité
+
+- Les pages des unités ne révèlent plus si une organisation ou une unité existe. L'organisation ou l'unité était
+  cherchée avant de connaître l'utilisateur connecté, et un non-membre était refusé par un `403` : un invité recevait un
+  `404` pour un identifiant inconnu et un `403` pour un vrai, et un étranger connecté un `404` ou un `403` de même. Le
+  membre est maintenant identifié d'abord, si bien qu'un invité est refusé de la même façon quel que soit
+  l'identifiant, et une organisation ou une unité dont l'utilisateur n'est pas membre répond un `404` exactement comme
+  une inconnue, avant la lecture du jeton CSRF d'un formulaire.
+- Exige `phil/access-links` 0.2.2-alpha, sa dernière version de sécurité ; les versions antérieures ne sont plus
+  acceptées.
 
 ## 0.3.2-alpha - 2026-12-11
 
