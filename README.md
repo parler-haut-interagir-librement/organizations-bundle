@@ -1,5 +1,7 @@
 # phil/organizations-bundle
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/parler-haut-interagir-librement/organizations-bundle/badge)](https://scorecard.dev/viewer/?uri=github.com/parler-haut-interagir-librement/organizations-bundle)
+
 **Organizations for Symfony, for anyone building their own identity and access service: members, roles and their
 permissions, the last owner kept, teams, units in a tree whose roles hold below them, invitations, joining by a verified
 domain and acting on behalf of an organization.**
@@ -114,7 +116,7 @@ $units->addMember($sales->id, $owner, MemberId::fromString($other->id), ['manage
 
 ## Requirements
 
-PHP 8.5 or later with `ext-filter` and `ext-mbstring`, Symfony 8.2 or later, Doctrine DBAL 4.5 or later.
+PHP 8.5 or later with `ext-filter` and `ext-mbstring`, Symfony 8.2.2 or later, Doctrine DBAL 4.5 or later.
 
 ## Contributing
 

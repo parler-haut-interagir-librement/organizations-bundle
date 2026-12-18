@@ -10,7 +10,7 @@ Then register the bundle in `config/bundles.php`:
 Phil\OrganizationsBundle\PhilOrganizationsBundle::class => ['all' => true],
 ```
 
-The package needs PHP 8.5 or later with `ext-filter` and `ext-mbstring`, Symfony 8.2 or later and Doctrine DBAL 4.5
+The package needs PHP 8.5 or later with `ext-filter` and `ext-mbstring`, Symfony 8.2.2 or later and Doctrine DBAL 4.5
 or later. `symfony/console` brings the commands, `symfony/security-core` the voter, `doctrine/orm` the schema
 listener; Twig, the CSRF protection, the router and Symfony Security bring the administration pages of the units;
 `phil/privacy-bundle` and `phil/access-bundle` bring their integrations when they are installed.
@@ -80,7 +80,7 @@ The pages of the units draw the recipes `Badge`, `Button`, `Input`, `NativeSelec
 kit, which the Symfony UX Toolkit installs in the application:
 
 ```sh
-php bin/console ux:install badge button input native-select table tree --kit=github.com/parler-haut-interagir-librement/ux-kit
+php bin/console ux:install badge button input native-select table tree --kit=github.com/parler-haut-interagir-librement/ux-kit-bundle
 ```
 
 Their routes are imported behind the firewall of the application:

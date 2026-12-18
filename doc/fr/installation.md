@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=622bbabb66bbf2140269232bdfead35e5a4779a1c8400abd0e9d3a99021a495e -->
+<!-- phil-dev source-sha256=1aa8236a2815f32a14de6fa38d5b78957d4cb6e9904fdeee02eecc5cd38ab3be -->
 # Installation
 
 ```sh
@@ -11,7 +11,7 @@ Enregistrez ensuite le bundle dans `config/bundles.php` :
 Phil\OrganizationsBundle\PhilOrganizationsBundle::class => ['all' => true],
 ```
 
-Le paquet exige PHP 8.5 ou une version plus récente avec `ext-filter` et `ext-mbstring`, Symfony 8.2 ou une version
+Le paquet exige PHP 8.5 ou une version plus récente avec `ext-filter` et `ext-mbstring`, Symfony 8.2.2 ou une version
 plus récente et Doctrine DBAL 4.5 ou une version plus récente. `symfony/console` apporte les commandes,
 `symfony/security-core` le *voter*, `doctrine/orm` l'écouteur de schéma ; Twig, la protection CSRF, le routeur et la
 sécurité de Symfony apportent les pages d'administration des unités ; `phil/privacy-bundle` et `phil/access-bundle`
@@ -86,7 +86,7 @@ Les pages des unités dessinent les recettes `Badge`, `Button`, `Input`, `Native
 que le Symfony UX Toolkit installe dans l'application :
 
 ```sh
-php bin/console ux:install badge button input native-select table tree --kit=github.com/parler-haut-interagir-librement/ux-kit
+php bin/console ux:install badge button input native-select table tree --kit=github.com/parler-haut-interagir-librement/ux-kit-bundle
 ```
 
 Leurs routes sont importées derrière le pare-feu de l'application :

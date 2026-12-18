@@ -1,5 +1,7 @@
-<!-- phil-dev source-sha256=9e74c296a6885c04df6bde14651a8e97d048d08062f065b8d8f3433f5df8ab87 -->
+<!-- phil-dev source-sha256=f085406208e99e94d42e234ea51542f52eda31e13368840bfc1ab25859b3ff6c -->
 # phil/organizations-bundle
+
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/parler-haut-interagir-librement/organizations-bundle/badge)](https://scorecard.dev/viewer/?uri=github.com/parler-haut-interagir-librement/organizations-bundle)
 
 **Des organisations pour Symfony, destinées à quiconque construit son propre service d'identité et d'accès : membres,
 rôles et leurs permissions, dernier propriétaire protégé, équipes, unités en arbre dont les rôles valent en dessous
@@ -118,7 +120,7 @@ $units->addMember($sales->id, $owner, MemberId::fromString($other->id), ['manage
 
 ## Prérequis
 
-PHP 8.5 ou une version plus récente avec `ext-filter` et `ext-mbstring`, Symfony 8.2 ou une version plus récente,
+PHP 8.5 ou une version plus récente avec `ext-filter` et `ext-mbstring`, Symfony 8.2.2 ou une version plus récente,
 Doctrine DBAL 4.5 ou une version plus récente.
 
 ## Contribuer
