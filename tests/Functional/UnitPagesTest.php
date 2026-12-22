@@ -72,7 +72,7 @@ final class UnitPagesTest extends WebTestCase
         self::assertResponseRedirects('/admin/organizations/units/'.$sales->id->value, 303);
 
         $crawler = $this->client->request('GET', $this->treeUrl(), server: self::ANN);
-        self::assertSelectorExists('select[data-slot="native-select"] option[value="'.$sales->id->value.'"]');
+        self::assertSelectorExists('select[data-slot="select"] option[value="'.$sales->id->value.'"]');
         $this->client->submit($crawler->filter('form.phil-organizations__create')->form(['name' => 'East', 'parent' => $sales->id->value]), [], self::ANN);
         $east = $this->unit('East');
 
@@ -93,7 +93,7 @@ final class UnitPagesTest extends WebTestCase
         self::assertSelectorTextContains('.phil-organizations__ancestors', 'Acme Guild');
         self::assertSelectorTextContains('.phil-organizations__ancestors', 'Sales');
         self::assertSelectorExists('form.phil-organizations__rename');
-        self::assertSelectorExists('form.phil-organizations__archive');
+        self::assertSelectorExists('form.phil-organizations__archive button[type="submit"][data-slot="button"].isDanger');
         $this->client->submit($crawler->filter('form.phil-organizations__rename')->form(['name' => 'East coast']), [], self::CAM);
         self::assertResponseRedirects($this->unitUrl($east), 303);
         self::assertSame('East coast', $this->tree()->get($east->id)->name->value);

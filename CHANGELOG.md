@@ -6,6 +6,27 @@ All notable changes to `phil/organizations-bundle` will be documented in this fi
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.4.0-alpha - 2026-12-22
+
+### Changed
+
+- **Break.** The pages draw the `Select` recipe of `phil/ux-kit-bundle` where they drew `NativeSelect`, which the kit
+  merged into it: install `select` in place of `native-select`. The control is the same `select`, under the `data-slot`
+  `select`, its options under `select-option`.
+- The buttons that remove a member and archive a unit take the variant `danger` of the new `Button` of
+  `phil/ux-kit-bundle`, instead of `destructive`.
+
+### Fixed
+
+- An invitation expires, and an old one is erased, after the time set around a change of time, when the clock runs in a
+  timezone that has one: it was an hour off.
+
+### Security
+
+- Refuses `twig/twig` before 3.32.1 when installed: the security release of Twig of 2026-12-21 fixes the advisories on
+  the earlier versions, which are no longer accepted. The advisories fixed: `CVE-2026-156287` (high), `CVE-2026-156288`,
+  `CVE-2026-156285` and `CVE-2026-156286`.
+
 ## 0.3.4-alpha - 2026-12-18
 
 ### Changed

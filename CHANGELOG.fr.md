@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=9ae7d417dcd01ab1aaf7480077a849fa46e1e478cb04e31ad7e5814bf358d97e -->
+<!-- phil-dev source-sha256=e770c8c275259e85d012336af9711c54911686aa49cfae19688754673cbe76d0 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,27 @@
 Tous les changements notables de `phil/organizations-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.4.0-alpha - 2026-12-22
+
+### Modifié
+
+- **Rupture.** Les pages dessinent la recette `Select` de `phil/ux-kit-bundle` là où elles dessinaient
+  `NativeSelect`, que le kit y a fondue : installer `select` au lieu de `native-select`. Le contrôle est le même
+  `select`, sous le `data-slot` `select`, ses options sous `select-option`.
+- Les boutons qui retirent un membre et archivent une unité prennent la variante `danger` du nouveau `Button` de
+  `phil/ux-kit-bundle`, au lieu de `destructive`.
+
+### Corrigé
+
+- Une invitation expire, et une ancienne est effacée, après le temps prévu autour d'un changement d'heure, quand
+  l'horloge est dans un fuseau qui en a un : l'écart était d'une heure.
+
+### Sécurité
+
+- Refuse `twig/twig` avant la 3.32.1 quand il est installé : la version de sécurité de Twig du 2026-12-21 corrige les
+  avis sur les versions antérieures, qui ne sont plus acceptées. Les avis corrigés : `CVE-2026-156287` (élevé),
+  `CVE-2026-156288`, `CVE-2026-156285` et `CVE-2026-156286`.
 
 ## 0.3.4-alpha - 2026-12-18
 
