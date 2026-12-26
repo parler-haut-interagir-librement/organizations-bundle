@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Phil\OrganizationsBundle\Tests\Unit;
 
+use Phil\AccessBundle\Application\Contract\SubjectErasure;
 use Phil\AccessBundle\PhilAccessBundle;
+use Phil\OrganizationsBundle\Application\ActiveOrganization;
+use Phil\OrganizationsBundle\Application\Contract\AccessPublisher;
+use Phil\OrganizationsBundle\Application\Contract\ActiveChoiceStore;
 use Phil\OrganizationsBundle\Application\Contract\MemberOfUser;
 use Phil\OrganizationsBundle\Application\Contract\OrganizationStore;
 use Phil\OrganizationsBundle\Application\Contract\UnitStore;
@@ -26,19 +30,16 @@ use Phil\OrganizationsBundle\Application\Units;
 use Phil\OrganizationsBundle\Application\UnitTree;
 use Phil\OrganizationsBundle\Domain\Event\MemberJoined;
 use Phil\OrganizationsBundle\Domain\Event\OrganizationCreated;
-use Phil\OrganizationsBundle\Domain\Event\UnitCreated;
-use Phil\OrganizationsBundle\Domain\Event\UnitMemberAdded;
-use Phil\OrganizationsBundle\Domain\Event\UnitMemberRemoved;
-use Phil\OrganizationsBundle\Domain\Event\UnitMemberRolesChanged;
-use Phil\OrganizationsBundle\Domain\Event\UnitMoved;
 use Phil\OrganizationsBundle\Domain\ValueObject\MemberId;
 use Phil\OrganizationsBundle\Domain\ValueObject\Roles;
+use Phil\OrganizationsBundle\Infrastructure\Access\AccessSync;
 use Phil\OrganizationsBundle\Infrastructure\Access\MembershipTuples;
 use Phil\OrganizationsBundle\Infrastructure\Access\OrganizationRelations;
 use Phil\OrganizationsBundle\Infrastructure\Console\CheckOwnersCommand;
 use Phil\OrganizationsBundle\Infrastructure\Console\ListOrganizationsCommand;
 use Phil\OrganizationsBundle\Infrastructure\Console\PurgeInvitationsCommand;
 use Phil\OrganizationsBundle\Infrastructure\Console\ShowOrganizationCommand;
+use Phil\OrganizationsBundle\Infrastructure\Console\SyncAccessCommand;
 use Phil\OrganizationsBundle\Infrastructure\Dbal\DbalOrganizationStore;
 use Phil\OrganizationsBundle\Infrastructure\DependencyInjection\KitSubdirectoryPass;
 use Phil\OrganizationsBundle\Infrastructure\DependencyInjection\OrganizationsServices;
@@ -50,12 +51,15 @@ use Phil\OrganizationsBundle\Infrastructure\Privacy\OrganizationsPrivacy;
 use Phil\OrganizationsBundle\Infrastructure\Reporting\ReportingUnitDirectory;
 use Phil\OrganizationsBundle\Infrastructure\Security\OrganizationVoter;
 use Phil\OrganizationsBundle\Infrastructure\Security\UserIdentifierMember;
+use Phil\OrganizationsBundle\Infrastructure\Session\SessionActiveChoice;
 use Phil\OrganizationsBundle\Infrastructure\Twig\KitComponents;
 use Phil\OrganizationsBundle\Infrastructure\Twig\OrganizationsExtension;
 use Phil\OrganizationsBundle\PhilOrganizationsBundle;
 use Phil\OrganizationsBundle\Tests\Fixtures\RacingStore;
 use Phil\OrganizationsBundle\Tests\Fixtures\RecordingDispatcher;
 use Phil\ReportingBundle\Application\Contract\UnitDirectory;
+use Phil\ResourcePermissions\Contract\TupleScope;
+use Phil\ResourcePermissions\Contract\TupleStore;
 use Phil\ResourcePermissions\RelationWriter;
 use Phil\Slug\TransliteratingSlugger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -69,6 +73,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
 use Symfony\Component\DependencyInjection\Extension\PrependExtensionInterface;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 #[CoversClass(PhilOrganizationsBundle::class)]
 #[CoversClass(OrganizationsServices::class)]
@@ -122,6 +127,7 @@ final class PhilOrganizationsBundleTest extends TestCase
         new PhilOrganizationsBundle()->build($container);
         $events = new RecordingDispatcher();
         $container->register('clock')->setSynthetic(true);
+        $container->register('request_stack', RequestStack::class);
         $container->register('event_dispatcher')->setSynthetic(true);
         $container->compile(true);
         $container->set('clock', new MockClock('2026-11-17 10:00:00'));
@@ -323,14 +329,9 @@ final class PhilOrganizationsBundleTest extends TestCase
 
         self::assertTrue($container->getDefinition(OrganizationRelations::class)->hasTag('phil_access.model_contributor'));
         self::assertEquals(['guild', 'squad', new Reference(OrganizationsServices::UNIT_ROLES), 'unit'], \array_slice($container->getDefinition(OrganizationRelations::class)->getArguments(), 2));
-        $listeners = $container->getDefinition(MembershipTuples::class)->getTag('kernel.event_listener');
-        self::assertCount(13, $listeners);
-        self::assertContains(['event' => MemberJoined::class, 'method' => 'onMemberJoined'], $listeners);
-        self::assertContains(['event' => UnitCreated::class, 'method' => 'onUnitCreated'], $listeners);
-        self::assertContains(['event' => UnitMoved::class, 'method' => 'onUnitMoved'], $listeners);
-        self::assertContains(['event' => UnitMemberAdded::class, 'method' => 'onUnitMemberAdded'], $listeners);
-        self::assertContains(['event' => UnitMemberRolesChanged::class, 'method' => 'onUnitMemberRolesChanged'], $listeners);
-        self::assertContains(['event' => UnitMemberRemoved::class, 'method' => 'onUnitMemberRemoved'], $listeners);
+        self::assertSame([], $container->getDefinition(MembershipTuples::class)->getTags(), 'The tuples are written in the transaction, not by a listener.');
+        self::assertSame(MembershipTuples::class, (string) $container->getAlias(AccessPublisher::class));
+        self::assertTrue($container->getDefinition(SyncAccessCommand::class)->hasTag('console.command'));
     }
 
     public function testTheUnitsInTheAccessModel(): void
@@ -358,12 +359,12 @@ final class PhilOrganizationsBundleTest extends TestCase
     public function testTheTuplesFollowTheAccessBundleByDefault(): void
     {
         $container = new ContainerBuilder();
-        $container->registerExtension($this->accessExtension());
+        $container->setParameter('kernel.bundles', ['PhilAccessBundle' => PhilAccessBundle::class]);
         $this->extension()->load([['invitations' => ['hash_key' => self::KEY]]], $container);
         self::assertTrue($container->hasDefinition(OrganizationRelations::class));
 
         $off = new ContainerBuilder();
-        $off->registerExtension($this->accessExtension());
+        $off->setParameter('kernel.bundles', ['PhilAccessBundle' => PhilAccessBundle::class]);
         $this->extension()->load([['invitations' => ['hash_key' => self::KEY], 'access' => ['enabled' => false]]], $off);
         self::assertFalse($off->hasDefinition(OrganizationRelations::class));
         self::assertFalse($off->hasDefinition(MembershipTuples::class));
@@ -387,7 +388,7 @@ final class PhilOrganizationsBundleTest extends TestCase
         $store = new Reference(OrganizationStore::class);
         $access = new Reference(OrganizationAccess::class);
 
-        foreach ([OrganizationAccess::class, Organizations::class, Members::class, Teams::class, Invitations::class, DomainJoin::class, OnBehalf::class, OwnershipCheck::class, MemberErasure::class, UnitAccess::class, Units::class, UnitTree::class, UnitAdminController::class] as $service) {
+        foreach ([OrganizationAccess::class, Organizations::class, Members::class, Teams::class, Invitations::class, DomainJoin::class, OnBehalf::class, OwnershipCheck::class, MemberErasure::class, UnitAccess::class, Units::class, UnitTree::class, UnitAdminController::class, ActiveOrganization::class] as $service) {
             self::assertTrue($container->getDefinition($service)->isPublic(), $service);
         }
 
@@ -403,11 +404,20 @@ final class PhilOrganizationsBundleTest extends TestCase
         self::assertSame([['event' => 'postGenerateSchema']], $container->getDefinition(OrganizationSchemaListener::class)->getTag('doctrine.event_listener'));
         self::assertEquals([new Reference('doctrine.dbal.default_connection')], $container->getDefinition(OrganizationSchemaListener::class)->getArguments());
         self::assertTrue($container->hasDefinition(UserIdentifierMember::class));
-        self::assertEquals([$access, new Reference(MemberOfUser::class), new Reference(UnitAccess::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)], $container->getDefinition(OrganizationVoter::class)->getArguments());
+        self::assertEquals([$access, new Reference(MemberOfUser::class), new Reference(UnitAccess::class, ContainerInterface::NULL_ON_INVALID_REFERENCE), new Reference(ActiveOrganization::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)], $container->getDefinition(OrganizationVoter::class)->getArguments());
+        self::assertEquals([$store, $access, new Reference(ActiveChoiceStore::class)], $container->getDefinition(ActiveOrganization::class)->getArguments());
+        self::assertSame(SessionActiveChoice::class, (string) $container->getAlias(ActiveChoiceStore::class));
+        self::assertEquals([new Reference('request_stack')], $container->getDefinition(SessionActiveChoice::class)->getArguments());
         self::assertEquals([new Reference(Organizations::class)], $container->getDefinition(ListOrganizationsCommand::class)->getArguments());
         self::assertEquals([new Reference(OwnershipCheck::class)], $container->getDefinition(CheckOwnersCommand::class)->getArguments());
         self::assertEquals([$store, new Reference(MemberErasure::class), $optionalUnits], $container->getDefinition(OrganizationsPrivacy::class)->getArguments());
-        self::assertEquals([new Reference(RelationWriter::class), new Reference(OrganizationRelations::class)], $container->getDefinition(MembershipTuples::class)->getArguments());
+        $writer = new Reference(RelationWriter::class);
+        $tuples = new Reference(TupleStore::class);
+        $relations = new Reference(OrganizationRelations::class);
+        self::assertEquals([$writer, $tuples, $relations, new Reference(SubjectErasure::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)], $container->getDefinition(MembershipTuples::class)->getArguments());
+        self::assertEquals([$store, $writer, $tuples, $relations, $optionalUnits], $container->getDefinition(AccessSync::class)->getArguments());
+        self::assertEquals([new Reference(Organizations::class), new Reference(AccessSync::class), new Reference(TupleScope::class)], $container->getDefinition(SyncAccessCommand::class)->getArguments());
+        self::assertEquals([$store, new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE), new Reference(AccessPublisher::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)], $container->getDefinition(UnitOfWork::class)->getArguments());
     }
 
     public function testTheMemoryStoreAndAnotherStoreAreResetAndPublic(): void
@@ -480,14 +490,6 @@ final class PhilOrganizationsBundleTest extends TestCase
         $this->extension()->load([['invitations' => ['hash_key' => self::KEY]], ...$configs], $container);
 
         return $container;
-    }
-
-    private function accessExtension(): ExtensionInterface
-    {
-        $extension = new PhilAccessBundle()->getContainerExtension();
-        self::assertInstanceOf(ExtensionInterface::class, $extension);
-
-        return $extension;
     }
 
     private function extension(): ExtensionInterface

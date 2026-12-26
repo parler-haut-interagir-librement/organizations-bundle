@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=2c1a8851e6d31004bf72c611c1d10dd557ba33d661206b0e0a390a0b0238a370 -->
+<!-- phil-dev source-sha256=0cc9739039dce2878d936fea6d5e6f6efb08e1ed4b188f26765f78e0c48c5ffe -->
 # Intégrations
 
 ## Le voter
@@ -42,13 +42,57 @@ phil_organizations:
     member_of_user: App\Security\AccountMember
 ```
 
+## L'organisation active
+
+Un membre de plusieurs organisations choisit celle dans laquelle il agit, et peut choisir un de ses rôles pour elle :
+une personne à la fois trésorière et responsable de table travaille comme trésorière seulement. Avec
+`symfony/http-foundation`, `ActiveOrganization` garde ce choix dans la session :
+
+```php
+#[Route('/organizations/{id}/enter', methods: ['POST'])]
+public function enter(string $id, Request $request, ActiveOrganization $active, MemberOfUser $members): Response
+{
+    $member = $members->memberId($this->getUser()) ?? throw $this->createAccessDeniedException();
+
+    try {
+        $active->choose(OrganizationId::fromString($id), $member, $request->request->get('role') ?: null);
+    } catch (OrganizationsException) {
+        throw $this->createNotFoundException();
+    }
+
+    return $this->redirectToRoute('dashboard');
+}
+```
+
+`current($member)` donne l'`ActiveContext` : l'organisation, le rôle choisi, puis les rôles et les permissions qui
+s'appliquent. Sans sujet, le *voter* porte sur elle :
+
+```twig
+{% if is_granted('organization:billing.pay') %}…{% endif %}
+```
+
+La session ne garde que le choix, jamais les droits :
+
+- un rôle accordé ou retiré par quelqu'un d'autre s'applique dès la requête suivante du membre ;
+- dès que le membre est parti, a été retiré ou effacé, ou a perdu le rôle choisi, `current()` oublie le choix et donne
+  `null` ; l'application lui demande de choisir de nouveau, et garde ce qu'il était en train d'écrire ;
+- un choix fait par un autre membre dans la même session est oublié ;
+- une organisation archivée reste active, en lecture seule.
+
+Le rôle choisi ne limite que ce qui est demandé sur l'organisation active. Une vérification qui nomme une organisation,
+comme `is_granted('organization:billing.pay', organization)`, compte toujours chaque rôle que le membre y détient.
+
+Derrière un pare-feu sans état, il n'y a pas de session : `current()` donne `null`, et `choose()` lève
+`SessionNotFoundException`. Une application qui garde le choix ailleurs fait pointer l'alias `ActiveChoiceStore` vers son
+propre service.
+
 ## `phil/privacy-bundle`
 
 Quand `phil/privacy-bundle` est installé, `OrganizationsPrivacy` en est l'exportateur et l'effaceur pour le module
 `organizations`, la personne concernée étant l'identifiant de membre :
 
 - l'exportation liste les adhésions du membre — organisation, nom, rôles, comment et quand il a adhéré —, ses adhésions
-  à des équipes et les invitations qu'il a créées ;
+  à des équipes et les invitations qu'il a créées, avec leurs utilisations et le moment où chacune a été révoquée ;
 - l'effacement retire ses adhésions et ses adhésions à des équipes, révoque les invitations qu'il a créées et qui
   pouvaient encore servir, et l'oublie comme créateur des autres ; le rapport dit `deleted` pour les adhésions, les rôles
   et les adhésions à des équipes, `pseudonymised` pour les invitations. Effacer deux fois ne change rien de plus.
@@ -60,8 +104,8 @@ Un droit de la personne n'est jamais refusé au nom de l'organisation : le derni
 ## `phil/access-bundle`
 
 Quand `phil/access-bundle` est enregistré — ou avec `access.enabled: true` —, le bundle ajoute les organisations à son
-modèle d'accès et publie les adhésions et les rôles comme tuples de `phil/resource-permissions`, une fois chaque
-changement validé :
+modèle d'accès et publie les adhésions et les rôles comme tuples de `phil/resource-permissions`, dans la transaction de
+chaque changement :
 
 ```text
 organization: owner, admin, member, billing, … = [member]
@@ -82,8 +126,19 @@ unit:         organization = [organization]; parent = [unit]; manager, member, i
 | Un membre rejoint une unité, change de rôles d'unité, la quitte | `unit:<id>#<role>@member:<id>`, de la même façon |
 
 Les tuples passent par le magasin de `phil/access-bundle`, dans la partition de sa portée : avec `partition: tenant`, ils
-sont écrits dans le locataire actif, et un changement fait hors de tout locataire échoue plutôt que de les écrire nulle
-part en particulier. Une application s'appuie sur eux dans son propre contributeur de modèle :
+sont écrits dans le locataire actif. Ils sont écrits avant que le changement soit validé : un changement dont les tuples
+ne peuvent pas être écrits — fait hors de tout locataire, par exemple — est refusé en entier, et un retrait ne laisse
+jamais de droits derrière lui. Avec les deux bundles sur la même `connection`, le défaut, le changement et ses tuples
+sont validés ensemble. Sur deux connexions, un échec de la validation elle-même peut laisser les tuples en avance sur les
+adhésions ; `phil:organizations:sync-access` les ramène.
+
+Un effacement n'a besoin d'aucun locataire : avec les tuples dans une table, il retire les rôles du membre dans chaque
+partition, même ceux qu'aucune adhésion n'explique plus. Avec un autre magasin de tuples, l'application fait pointer
+l'alias `Phil\AccessBundle\Application\Contract\SubjectErasure` vers son propre service ; sans lui, l'effacement suit les
+règles de tout autre changement.
+
+[`phil:organizations:sync-access`](console.md#philorganizationssync-access) compare les tuples d'une organisation à ses
+adhésions, écrit ceux qui manquent et supprime ceux que rien n'explique. Une application s'appuie sur eux dans son propre contributeur de modèle :
 
 ```php
 $types['page'] = $types['page']->with([

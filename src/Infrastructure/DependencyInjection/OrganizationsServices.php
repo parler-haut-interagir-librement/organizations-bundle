@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Phil\OrganizationsBundle\Infrastructure\DependencyInjection;
 
 use Doctrine\ORM\Tools\Event\GenerateSchemaEventArgs;
-use Phil\AccessBundle\Application\Contract\ModelContributor;
+use Phil\AccessBundle\Application\Contract\SubjectErasure;
 use Phil\AccessLinks\TokenHasher;
+use Phil\OrganizationsBundle\Application\ActiveOrganization;
+use Phil\OrganizationsBundle\Application\Contract\AccessPublisher;
+use Phil\OrganizationsBundle\Application\Contract\ActiveChoiceStore;
 use Phil\OrganizationsBundle\Application\Contract\MemberOfUser;
 use Phil\OrganizationsBundle\Application\Contract\OrganizationStore;
 use Phil\OrganizationsBundle\Application\Contract\UnitStore;
@@ -25,25 +28,14 @@ use Phil\OrganizationsBundle\Application\UnitAccess;
 use Phil\OrganizationsBundle\Application\UnitOfWork;
 use Phil\OrganizationsBundle\Application\Units;
 use Phil\OrganizationsBundle\Application\UnitTree;
-use Phil\OrganizationsBundle\Domain\Event\MemberJoined;
-use Phil\OrganizationsBundle\Domain\Event\MemberLeft;
-use Phil\OrganizationsBundle\Domain\Event\MemberRolesChanged;
-use Phil\OrganizationsBundle\Domain\Event\TeamCreated;
-use Phil\OrganizationsBundle\Domain\Event\TeamDeleted;
-use Phil\OrganizationsBundle\Domain\Event\TeamMemberAdded;
-use Phil\OrganizationsBundle\Domain\Event\TeamMemberRemoved;
-use Phil\OrganizationsBundle\Domain\Event\TeamMemberRolesChanged;
-use Phil\OrganizationsBundle\Domain\Event\UnitCreated;
-use Phil\OrganizationsBundle\Domain\Event\UnitMemberAdded;
-use Phil\OrganizationsBundle\Domain\Event\UnitMemberRemoved;
-use Phil\OrganizationsBundle\Domain\Event\UnitMemberRolesChanged;
-use Phil\OrganizationsBundle\Domain\Event\UnitMoved;
+use Phil\OrganizationsBundle\Infrastructure\Access\AccessSync;
 use Phil\OrganizationsBundle\Infrastructure\Access\MembershipTuples;
 use Phil\OrganizationsBundle\Infrastructure\Access\OrganizationRelations;
 use Phil\OrganizationsBundle\Infrastructure\Console\CheckOwnersCommand;
 use Phil\OrganizationsBundle\Infrastructure\Console\ListOrganizationsCommand;
 use Phil\OrganizationsBundle\Infrastructure\Console\PurgeInvitationsCommand;
 use Phil\OrganizationsBundle\Infrastructure\Console\ShowOrganizationCommand;
+use Phil\OrganizationsBundle\Infrastructure\Console\SyncAccessCommand;
 use Phil\OrganizationsBundle\Infrastructure\Dbal\DbalOrganizationStore;
 use Phil\OrganizationsBundle\Infrastructure\Doctrine\OrganizationSchemaListener;
 use Phil\OrganizationsBundle\Infrastructure\Http\UnitAdminController;
@@ -52,10 +44,13 @@ use Phil\OrganizationsBundle\Infrastructure\Privacy\OrganizationsPrivacy;
 use Phil\OrganizationsBundle\Infrastructure\Reporting\ReportingUnitDirectory;
 use Phil\OrganizationsBundle\Infrastructure\Security\OrganizationVoter;
 use Phil\OrganizationsBundle\Infrastructure\Security\UserIdentifierMember;
+use Phil\OrganizationsBundle\Infrastructure\Session\SessionActiveChoice;
 use Phil\OrganizationsBundle\Infrastructure\Twig\KitComponents;
 use Phil\OrganizationsBundle\Infrastructure\Twig\OrganizationsExtension;
 use Phil\PrivacyBundle\Application\Contract\PersonalDataEraser;
 use Phil\ReportingBundle\Application\Contract\UnitDirectory;
+use Phil\ResourcePermissions\Contract\TupleScope;
+use Phil\ResourcePermissions\Contract\TupleStore;
 use Phil\ResourcePermissions\RelationWriter;
 use Phil\Slug\Slugger;
 use Phil\Slug\TransliteratingSlugger;
@@ -63,6 +58,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
@@ -93,21 +89,7 @@ final readonly class OrganizationsServices
 
     public const string CONTRIBUTOR_TAG = 'phil_access.model_contributor';
 
-    private const array TUPLE_EVENTS = [
-        MemberJoined::class => 'onMemberJoined',
-        MemberRolesChanged::class => 'onMemberRolesChanged',
-        MemberLeft::class => 'onMemberLeft',
-        TeamCreated::class => 'onTeamCreated',
-        TeamDeleted::class => 'onTeamDeleted',
-        TeamMemberAdded::class => 'onTeamMemberAdded',
-        TeamMemberRolesChanged::class => 'onTeamMemberRolesChanged',
-        TeamMemberRemoved::class => 'onTeamMemberRemoved',
-        UnitCreated::class => 'onUnitCreated',
-        UnitMoved::class => 'onUnitMoved',
-        UnitMemberAdded::class => 'onUnitMemberAdded',
-        UnitMemberRolesChanged::class => 'onUnitMemberRolesChanged',
-        UnitMemberRemoved::class => 'onUnitMemberRemoved',
-    ];
+    private const string ACCESS_BUNDLE = 'PhilAccessBundle';
 
     private function __construct()
     {
@@ -129,7 +111,7 @@ final readonly class OrganizationsServices
         $unitStore = new Reference(UnitStore::class);
         $optionalUnits = new Reference(UnitStore::class, ContainerInterface::NULL_ON_INVALID_REFERENCE);
 
-        $container->register(UnitOfWork::class, UnitOfWork::class)->setArguments([$store, $events]);
+        $container->register(UnitOfWork::class, UnitOfWork::class)->setArguments([$store, $events, new Reference(AccessPublisher::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)]);
         $container->register(OrganizationAccess::class, OrganizationAccess::class)->setArguments([$store, new Reference(self::ROLES)])->setPublic(true);
         $container->register(Organizations::class, Organizations::class)->setArguments([$store, $work, $access, new Reference(self::SLUGGER), $clock])->setPublic(true);
         $container->register(Members::class, Members::class)->setArguments([$store, $work, $access, $clock, $optionalUnits])->setPublic(true);
@@ -240,9 +222,18 @@ final readonly class OrganizationsServices
             $container->setAlias(MemberOfUser::class, $config['member_of_user']);
         }
 
+        if (class_exists(RequestStack::class)) {
+            $container->register(SessionActiveChoice::class, SessionActiveChoice::class)
+                ->setArguments([new Reference('request_stack')]);
+            $container->setAlias(ActiveChoiceStore::class, SessionActiveChoice::class);
+            $container->register(ActiveOrganization::class, ActiveOrganization::class)
+                ->setArguments([new Reference(OrganizationStore::class), new Reference(OrganizationAccess::class), new Reference(ActiveChoiceStore::class)])
+                ->setPublic(true);
+        }
+
         if (interface_exists(VoterInterface::class)) {
             $container->register(OrganizationVoter::class, OrganizationVoter::class)
-                ->setArguments([new Reference(OrganizationAccess::class), new Reference(MemberOfUser::class), new Reference(UnitAccess::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)])
+                ->setArguments([new Reference(OrganizationAccess::class), new Reference(MemberOfUser::class), new Reference(UnitAccess::class, ContainerInterface::NULL_ON_INVALID_REFERENCE), new Reference(ActiveOrganization::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)])
                 ->addTag('security.voter');
         }
     }
@@ -316,9 +307,7 @@ final readonly class OrganizationsServices
      */
     private static function access(ContainerBuilder $container, array $config): void
     {
-        $installed = interface_exists(ModelContributor::class) && class_exists(RelationWriter::class);
-
-        if (!($config['access']['enabled'] ?? ($installed && $container->hasExtension('phil_access')))) {
+        if (!($config['access']['enabled'] ?? self::hasAccessBundle($container))) {
             return;
         }
 
@@ -332,11 +321,29 @@ final readonly class OrganizationsServices
                 $config['access']['unit_kind'],
             ])
             ->addTag(self::CONTRIBUTOR_TAG);
-        $tuples = $container->register(MembershipTuples::class, MembershipTuples::class)
-            ->setArguments([new Reference(RelationWriter::class), new Reference(OrganizationRelations::class)]);
+        $writer = new Reference(RelationWriter::class);
+        $tuples = new Reference(TupleStore::class);
+        $relations = new Reference(OrganizationRelations::class);
+        $container->register(MembershipTuples::class, MembershipTuples::class)
+            ->setArguments([$writer, $tuples, $relations, new Reference(SubjectErasure::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)]);
+        $container->setAlias(AccessPublisher::class, MembershipTuples::class);
+        $container->register(AccessSync::class, AccessSync::class)
+            ->setArguments([new Reference(OrganizationStore::class), $writer, $tuples, $relations, new Reference(UnitStore::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)]);
 
-        foreach (self::TUPLE_EVENTS as $event => $method) {
-            $tuples->addTag('kernel.event_listener', ['event' => $event, 'method' => $method]);
+        if (class_exists(Command::class)) {
+            $container->register(SyncAccessCommand::class, SyncAccessCommand::class)
+                ->setArguments([new Reference(Organizations::class), new Reference(AccessSync::class), new Reference(TupleScope::class)])
+                ->addTag('console.command');
         }
+    }
+
+    /**
+     * Read from `kernel.bundles`: an extension loads in a container of its own, without the extensions of the others.
+     */
+    private static function hasAccessBundle(ContainerBuilder $container): bool
+    {
+        $bundles = $container->hasParameter('kernel.bundles') ? $container->getParameter('kernel.bundles') : [];
+
+        return \is_array($bundles) && \array_key_exists(self::ACCESS_BUNDLE, $bundles);
     }
 }

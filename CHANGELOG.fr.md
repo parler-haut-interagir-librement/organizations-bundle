@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=e770c8c275259e85d012336af9711c54911686aa49cfae19688754673cbe76d0 -->
+<!-- phil-dev source-sha256=f0970502ab5a333db350a59442ea333ae508b0f277730ee71523226824db2eea -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,63 @@
 Tous les changements notables de `phil/organizations-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.5.0-alpha - 2026-12-26
+
+### Ajouté
+
+- `Units::findOrCreate()` : l'unité active d'un nom sous un parent, créée quand il n'y en a pas. Deux imports qui nomment
+  le même sous-comité au même moment reçoivent la même unité.
+- `ActiveOrganization` : l'organisation dans laquelle un membre agit d'une page à l'autre, et le rôle qu'il a choisi pour
+  elle, gardés dans la session. Ses permissions sont relues chaque fois, et le choix est oublié dès qu'il a quitté
+  l'organisation ou perdu le rôle. `is_granted('organization:billing.pay')`, sans sujet, porte sur elle.
+- `OrganizationAccess::permissions()` prend un rôle, pour ne donner que les permissions de ce rôle.
+- `phil:organizations:sync-access` ramène les tuples de `phil/access-bundle` aux adhésions : elle donne les droits qui
+  manquent et retire ceux qui restent après un départ. À lancer une fois après la mise à niveau.
+- L'exportation des renseignements personnels donne les utilisations que permet une invitation et le moment de sa
+  révocation : deux invitations ne se distinguaient pas.
+
+### Modifié
+
+- Accepte `phil/access-links` 0.3, la version mineure qu'ouvre sa branche principale, ainsi que 0.2.
+- **Rupture.** `UnitStore` gagne `activeChildNamed()`, qu'un stockage de l'application implémente.
+- **Rupture.** `OrganizationStore` gagne `addOrganization()`, qui ajoute une organisation et n'en écrase jamais une.
+- **Rupture.** Les tuples de `phil/access-bundle` s'écrivent dans la transaction du changement, par le port
+  `AccessPublisher`, et non plus par des écouteurs : un changement dont les tuples ne peuvent pas être écrits, fait hors
+  de tout locataire par exemple, est refusé en entier.
+- `MemberErasure::erase()` ouvre une transaction par organisation, puis une pour les invitations.
+- Quand un écouteur lève une exception, les autres événements du changement partent quand même, puis la première erreur
+  est levée.
+- Les dépendances de développement prennent `phil/access-bundle` 0.4 et `phil/resource-permissions` 0.3, les versions
+  mineures qui sortent avec lui, et aucune plus ancienne.
+- Les dépendances de développement acceptent `phil/privacy-bundle` 0.7, la version mineure qu'ouvre sa branche
+  principale, ainsi que 0.6.
+
+### Corrigé
+
+- Avec `access.enabled` laissé à `null`, les adhésions et les rôles sont publiés dans `phil/access-bundle` quel que soit
+  l'ordre d'enregistrement des deux bundles : rien ne l'était, et le propriétaire et les administrateurs d'une
+  organisation n'avaient aucune relation sur elle. Les organisations déjà là demandent la nouvelle commande : voir
+  [Mise à niveau](doc/fr/upgrading.md#de-la-04-à-la-05).
+- `access.enabled: true` sans `phil/access-bundle` arrête le conteneur avec un message qui nomme l'option.
+
+### Sécurité
+
+- Sur MySQL et MariaDB, un changement d'équipe ou d'unité qui en avait attendu un autre décidait sur l'état d'avant : une
+  personne retirée entre-temps rejoignait quand même l'équipe ou l'unité, deux déplacements pouvaient faire un cycle qui
+  cassait l'arbre, et une unité archivée entre-temps était renommée et restaurée. L'organisation est maintenant
+  verrouillée avant toute lecture.
+- Avec `phil/access-bundle`, un retrait pouvait être validé alors que les droits du membre restaient pour de bon dans le
+  modèle d'accès : fait hors de tout locataire, pour un membre de deux locataires, pour un rôle sorti de la
+  configuration, ou quand un écouteur échouait. Les deux changent maintenant ensemble, et un effacement retire les droits
+  dans chaque locataire. Lancez `phil:organizations:sync-access` pour retirer ceux qui sont déjà restés.
+- `Organizations::create()` refuse par `OrganizationExists` un identifiant déjà pris : elle écrasait l'organisation et
+  faisait de l'appelant son propriétaire. Seule une application qui donne elle-même l'identifiant était touchée.
+- `Teams::permissions()` ne donne rien dans une organisation archivée, et ni elle ni `UnitAccess::hasRole()`, ni
+  `is_granted('unit_role:…')`, ne répond pour quelqu'un qui n'est plus membre de l'organisation.
+- Un effacement supprime aussi les adhésions à des équipes et à des unités restées sans adhésion à l'organisation.
+- Refuse `phil/reporting-bundle` avant la 0.4.5-alpha, sa dernière version de sécurité, quand il est installé ; les
+  versions antérieures ne sont plus acceptées.
 
 ## 0.4.0-alpha - 2026-12-22
 

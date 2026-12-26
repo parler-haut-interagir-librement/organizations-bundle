@@ -7,16 +7,21 @@ namespace Phil\OrganizationsBundle\Tests\Unit\Infrastructure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Query\QueryBuilder;
 use Doctrine\DBAL\Result;
 use Doctrine\DBAL\Schema\Schema;
 use Override;
 use Phil\OrganizationsBundle\Application\Contract\OrganizationStore;
+use Phil\OrganizationsBundle\Application\Exception\SlugTaken;
 use Phil\OrganizationsBundle\Domain\ValueObject\InvitationId;
 use Phil\OrganizationsBundle\Domain\ValueObject\MemberId;
 use Phil\OrganizationsBundle\Domain\ValueObject\OrganizationId;
+use Phil\OrganizationsBundle\Domain\ValueObject\OrganizationName;
 use Phil\OrganizationsBundle\Domain\ValueObject\TeamId;
 use Phil\OrganizationsBundle\Domain\ValueObject\UnitPath;
 use Phil\OrganizationsBundle\Infrastructure\Dbal\DbalOrganizationStore;
@@ -24,6 +29,7 @@ use Phil\OrganizationsBundle\Infrastructure\Dbal\DbalRows;
 use Phil\OrganizationsBundle\Infrastructure\Dbal\OrganizationTables;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use UnexpectedValueException;
 
 #[CoversClass(DbalOrganizationStore::class)]
@@ -46,6 +52,34 @@ final class SqliteStoreTest extends StoreTestCase
         self::assertCount(8, OrganizationTables::for($this->connection()->getDatabasePlatform())->configure($schema)->getTables());
     }
 
+    /**
+     * Without the lock, MySQL would answer what was true when the transaction began, and the slug would be blamed.
+     */
+    public function testAnIdentifierTakenIsReadAgainWithTheLock(): void
+    {
+        $queries = [];
+        $connection = self::createStub(Connection::class);
+        $connection->method('getDatabasePlatform')->willReturn(new MySQLPlatform());
+        $connection->method('createQueryBuilder')->willReturn(new QueryBuilder($connection));
+        $connection->method('transactional')->willThrowException(self::createStub(UniqueConstraintViolationException::class));
+        $connection->method('executeQuery')->willReturnCallback(static function (string $sql) use (&$queries): Result {
+            $queries[] = $sql;
+            $result = self::createStub(Result::class);
+            $result->method('fetchAssociative')->willReturn(false);
+
+            return $result;
+        });
+
+        try {
+            new DbalOrganizationStore($connection)->addOrganization(self::organization('o1', 'acme'));
+            self::fail('An organization was added twice.');
+        } catch (SlugTaken) {
+        }
+
+        self::assertCount(1, $queries);
+        self::assertStringEndsWith(' FOR UPDATE', $queries[0]);
+    }
+
     public function testARowOfTheWrongTypeIsRefused(): void
     {
         self::assertSame(12, DbalRows::integer('12'));
@@ -58,6 +92,34 @@ final class SqliteStoreTest extends StoreTestCase
             } catch (UnexpectedValueException) {
             }
         }
+    }
+
+    /**
+     * @param class-string<AbstractPlatform> $platform
+     */
+    #[TestWith([MySQLPlatform::class, 1, false])]
+    #[TestWith([MySQLPlatform::class, 2, true])]
+    #[TestWith([SQLitePlatform::class, 2, false])]
+    public function testAUnitIsReadWithALockOnlyInsideATransactionOfTheApplication(string $platform, int $nesting, bool $locks): void
+    {
+        $queries = [];
+        $connection = self::createStub(Connection::class);
+        $connection->method('getDatabasePlatform')->willReturn(new $platform());
+        $connection->method('getTransactionNestingLevel')->willReturn($nesting);
+        $connection->method('executeQuery')->willReturnCallback(static function (string $sql) use (&$queries): Result {
+            $queries[] = $sql;
+
+            return self::createStub(Result::class);
+        });
+        $connection->method('fetchAllAssociative')->willReturnCallback(static function (string $sql) use (&$queries): array {
+            $queries[] = $sql;
+
+            return [];
+        });
+
+        self::assertNull(new DbalOrganizationStore($connection)->activeChildNamed(OrganizationId::fromString('o1'), null, OrganizationName::fromString('Welcome')));
+        self::assertCount(1, $queries);
+        self::assertStringEndsWith($locks ? ' ORDER BY path FOR UPDATE' : ' ORDER BY path', $queries[0]);
     }
 
     public function testAnOrganizationIsLockedOnlyWhenAskedAndOnlyOnPlatformsThatLock(): void

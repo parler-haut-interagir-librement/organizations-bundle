@@ -38,13 +38,56 @@ phil_organizations:
     member_of_user: App\Security\AccountMember
 ```
 
+## The active organization
+
+A member of several organizations chooses the one they act in, and may choose one of their roles for it — someone who is
+both treasurer and table leader works as the treasurer only. With `symfony/http-foundation`, `ActiveOrganization` keeps
+that choice in the session:
+
+```php
+#[Route('/organizations/{id}/enter', methods: ['POST'])]
+public function enter(string $id, Request $request, ActiveOrganization $active, MemberOfUser $members): Response
+{
+    $member = $members->memberId($this->getUser()) ?? throw $this->createAccessDeniedException();
+
+    try {
+        $active->choose(OrganizationId::fromString($id), $member, $request->request->get('role') ?: null);
+    } catch (OrganizationsException) {
+        throw $this->createNotFoundException();
+    }
+
+    return $this->redirectToRoute('dashboard');
+}
+```
+
+`current($member)` gives the `ActiveContext`: the organization, the role chosen, and the roles and permissions that apply.
+Without a subject, the voter asks about it:
+
+```twig
+{% if is_granted('organization:billing.pay') %}…{% endif %}
+```
+
+The session holds the choice only, never the rights:
+
+- a role granted or taken away by someone else applies at the member's next request;
+- once the member left, was removed or erased, or lost the role they chose, `current()` forgets the choice and gives
+  `null`; the application asks them to choose again, and keeps what they were writing;
+- a choice made by another member in the same session is forgotten;
+- an archived organization stays active, read only.
+
+The role chosen limits only what is asked about the active organization. A check that names an organization, as
+`is_granted('organization:billing.pay', organization)` does, still counts every role the member holds in it.
+
+Behind a stateless firewall there is no session: `current()` gives `null`, and `choose()` throws
+`SessionNotFoundException`. An application that keeps the choice elsewhere aliases `ActiveChoiceStore` to its own service.
+
 ## `phil/privacy-bundle`
 
 When `phil/privacy-bundle` is installed, `OrganizationsPrivacy` is its exporter and its eraser for the module
 `organizations`, the data subject being the member identifier:
 
 - the export lists the member's memberships — organization, name, roles, how and when they joined —, their team
-  memberships and the invitations they created;
+  memberships and the invitations they created, with their uses and when each was revoked;
 - the erasure removes their memberships and team memberships, revokes the invitations they created that could still be
   used, and forgets them as the creator of the others; the report says `deleted` for the memberships, the roles and the
   team memberships, `pseudonymised` for the invitations. Erasing twice changes nothing more.
@@ -56,8 +99,8 @@ fails until one is named. The same erasure is `MemberErasure::erase()`.
 ## `phil/access-bundle`
 
 When `phil/access-bundle` is registered — or with `access.enabled: true` —, the bundle adds the organizations to its
-access model and publishes memberships and roles as tuples of `phil/resource-permissions`, once each change is
-committed:
+access model and publishes memberships and roles as tuples of `phil/resource-permissions`, in the transaction of each
+change:
 
 ```text
 organization: owner, admin, member, billing, … = [member]
@@ -77,9 +120,20 @@ unit:         organization = [organization]; parent = [unit]; manager, member, i
 | A unit moves | its `parent` tuple rewritten: the previous one deleted, the new one written, none for a root |
 | A member joins a unit, changes unit roles, leaves it | `unit:<id>#<role>@member:<id>`, the same way |
 
-The tuples go through the store of `phil/access-bundle`, in the partition of its scope: with `partition: tenant`,
-they are written to the active tenant, and a change made outside any tenant fails rather than write them nowhere in
-particular. An application builds on them in its own model contributor:
+The tuples go through the store of `phil/access-bundle`, in the partition of its scope: with `partition: tenant`, they
+are written to the active tenant. They are written before the change is committed: a change whose tuples cannot be
+written — made outside any tenant, for one — is refused whole, and a removal never leaves rights behind. With both
+bundles on the same `connection`, the default, the change and its tuples are committed together. On two connections, a
+failure of the commit itself can leave the tuples ahead of the memberships; `phil:organizations:sync-access` brings them
+back.
+
+An erasure needs no tenant: with the tuples in a table, it takes the member's roles away in every partition, even those
+no membership explains any more. With another store of tuples, an application aliases
+`Phil\AccessBundle\Application\Contract\SubjectErasure` to its own service; without it, the erasure follows the rules of
+any other change.
+
+[`phil:organizations:sync-access`](console.md#philorganizationssync-access) compares the tuples of an organization with
+its memberships, writes the missing ones and deletes those that nothing explains. An application builds on them in its own model contributor:
 
 ```php
 $types['page'] = $types['page']->with([

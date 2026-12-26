@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=f085406208e99e94d42e234ea51542f52eda31e13368840bfc1ab25859b3ff6c -->
+<!-- phil-dev source-sha256=05fc4fd949aafd07af127b6209b5708227966922f344126c636c0650e6723d5d -->
 # phil/organizations-bundle
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/parler-haut-interagir-librement/organizations-bundle/badge)](https://scorecard.dev/viewer/?uri=github.com/parler-haut-interagir-librement/organizations-bundle)
@@ -61,6 +61,7 @@ recettes du kit PHIL UX.
 | Adhésion par un domaine de courriel vérifié, désactivée par défaut | Implémenté et testé |
 | Action au nom d'une organisation, véritable auteur consigné | Implémenté et testé |
 | Événements de domaine émis après la validation, identifiants seulement | Implémenté et testé |
+| Organisation et rôle actifs dans la session, droits relus chaque fois | Implémenté et testé |
 | `OrganizationVoter` pour les permissions et les rôles | Implémenté et testé |
 | Magasin Doctrine DBAL sur SQLite, MySQL et PostgreSQL, collation binaire sur les colonnes de clé, écouteur de schéma ; magasin en mémoire | Implémenté et testé |
 | Commandes pour lister, afficher, vérifier les propriétaires et purger les invitations | Implémenté et testé |
@@ -81,7 +82,7 @@ recettes du kit PHIL UX.
 | [Agir au nom de l'organisation](doc/fr/on-behalf.md) | Agir comme l'organisation pendant que le véritable auteur est consigné. |
 | [Événements](doc/fr/events.md) | Chaque événement, quand il est émis et ce qu'il porte. |
 | [Intégrations](doc/fr/integrations.md) | Le voter, `phil/privacy-bundle`, `phil/access-bundle`, `phil/reporting-bundle`, `phil/audit-bundle`. |
-| [Console](doc/fr/console.md) | Les quatre commandes. |
+| [Console](doc/fr/console.md) | Les cinq commandes. |
 | [Notes de sécurité](doc/fr/security.md) | Ce dont le bundle se défend, et ce qu'il laisse à l'application. |
 | [Points d'extension](doc/fr/extension-points.md) | Les services à remplacer, les contrats à implémenter, et quand ils sont stables. |
 | [Tests](doc/fr/testing.md) | Les tests du bundle, les serveurs que lisent ses tests d'intégration, et comment tester une application. |

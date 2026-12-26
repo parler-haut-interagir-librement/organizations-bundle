@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Override;
 use Phil\OrganizationsBundle\Application\Contract\OrganizationStore;
 use Phil\OrganizationsBundle\Application\Contract\UnitStore;
+use Phil\OrganizationsBundle\Application\Exception\OrganizationExists;
 use Phil\OrganizationsBundle\Application\Exception\SlugTaken;
 use Phil\OrganizationsBundle\Domain\Model\Invitation;
 use Phil\OrganizationsBundle\Domain\Model\Membership;
@@ -22,6 +23,7 @@ use Phil\OrganizationsBundle\Domain\ValueObject\EmailDomain;
 use Phil\OrganizationsBundle\Domain\ValueObject\InvitationId;
 use Phil\OrganizationsBundle\Domain\ValueObject\MemberId;
 use Phil\OrganizationsBundle\Domain\ValueObject\OrganizationId;
+use Phil\OrganizationsBundle\Domain\ValueObject\OrganizationName;
 use Phil\OrganizationsBundle\Domain\ValueObject\TeamId;
 use Phil\OrganizationsBundle\Domain\ValueObject\UnitId;
 use Phil\OrganizationsBundle\Domain\ValueObject\UnitPath;
@@ -90,6 +92,16 @@ final class InMemoryOrganizationStore implements OrganizationStore, UnitStore, R
         }
 
         return null;
+    }
+
+    #[Override]
+    public function addOrganization(Organization $organization): void
+    {
+        if (isset($this->organizations[$organization->id->value])) {
+            throw OrganizationExists::named($organization->id->value);
+        }
+
+        $this->saveOrganization($organization);
     }
 
     #[Override]
@@ -447,6 +459,12 @@ final class InMemoryOrganizationStore implements OrganizationStore, UnitStore, R
         return $this->sortedUnits(static fn (Unit $unit): bool => $unit->organizationId->equals($organizationId)
             && $unit->parentId()?->value === $parentId?->value
             && ($withArchived || $unit->isActive()));
+    }
+
+    #[Override]
+    public function activeChildNamed(OrganizationId $organizationId, ?UnitId $parentId, OrganizationName $name): ?Unit
+    {
+        return array_find($this->children($organizationId, $parentId, false), static fn (Unit $unit): bool => $unit->name->value === $name->value);
     }
 
     #[Override]
